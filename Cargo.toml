@@ -14,6 +14,7 @@ rodio = { version = "0.20", default-features = false }
 
 [package.metadata.android]
 package = "fr.atelier.sonnerie"
+include_cplusplus_shared = true
 
 [package.metadata.android.sdk]
 min_sdk_version = 29
