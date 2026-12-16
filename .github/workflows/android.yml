@@ -30,32 +30,45 @@ jobs:
           echo "CARGO_APK2_BUILD_TOOLS_VERSION=35.0.0" >> "$GITHUB_ENV"
 
       - name: Compiler l’application
+        env:
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,--no-as-needed -C link-arg=-lc++_shared -C link-arg=-Wl,--as-needed"
         run: |
           cargo install cargo-apk2 --locked
           cargo apk2 build --target aarch64-linux-android --lib
+
+      - name: Vérifier les bibliothèques de l’APK
+        run: |
+          apk="target/debug/apk/atelier_sonnerie.apk"
+          readelf="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          symbol='_ZNSt6__ndk113__hash_memoryEPKvm'
+
+          echo "=== APK : $apk ==="
+          unzip -Z1 "$apk" | grep '^lib/'
+
+          for lib in libatelier_sonnerie.so libc++_shared.so; do
+            echo "=== $lib ==="
+            if ! unzip -p "$apk" "lib/arm64-v8a/$lib" > "$RUNNER_TEMP/$lib"; then
+              echo "::error::$lib absent de l’APK pour ARM64"
+              exit 1
+            fi
+            "$readelf" -d "$RUNNER_TEMP/$lib" | grep NEEDED || true
+            "$readelf" --dyn-syms --wide "$RUNNER_TEMP/$lib" | grep -F "$symbol" || echo "Symbole absent"
+          done
+
+          if ! "$readelf" -d "$RUNNER_TEMP/libatelier_sonnerie.so" | grep -F '[libc++_shared.so]'; then
+            echo "::error::libatelier_sonnerie.so ne déclare pas libc++_shared.so comme dépendance"
+            exit 1
+          fi
+
+          if ! "$readelf" --dyn-syms --wide "$RUNNER_TEMP/libc++_shared.so" |
+            awk -v symbol="$symbol" '$8 == symbol && $7 != "UND" { print; found = 1 } END { exit !found }'; then
+            echo "::error::libc++_shared.so ne fournit pas le symbole attendu"
+            exit 1
+          fi
 
       - name: Publier l’APK
         uses: actions/upload-artifact@v4
         with:
           name: Atelier-Sonnerie-Android
-          path: target/**/*.apk
+          path: target/debug/apk/atelier_sonnerie.apk
           if-no-files-found: error
-      - name: Vérifier les bibliothèques de l’APK
-        run: |
-          readelf="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          symbol='_ZNSt6__ndk113__hash_memoryEPKvm'
-
-          while IFS= read -r -d '' apk; do
-            echo "=== APK : $apk ==="
-            unzip -Z1 "$apk" | grep '^lib/' || true
-
-            for lib in libatelier_sonnerie.so libc++_shared.so; do
-              echo "=== $lib ==="
-              if unzip -p "$apk" "lib/arm64-v8a/$lib" > "$RUNNER_TEMP/$lib"; then
-                "$readelf" -d "$RUNNER_TEMP/$lib" | grep NEEDED || true
-                "$readelf" --dyn-syms --wide "$RUNNER_TEMP/$lib" | grep -F "$symbol" || echo "Symbole absent"
-              else
-                echo "$lib absent de l’APK pour ARM64"
-              fi
-            done
-          done < <(find target -type f -name '*.apk' -print0)
