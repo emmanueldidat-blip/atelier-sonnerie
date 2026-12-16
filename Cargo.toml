@@ -1,23 +1,24 @@
-[emballer]
-nom = "atelier_sonnerie"
+[package]
+name = "atelier_sonnerie"
 version = "0.1.0"
-édition = "2021"
+edition = "2021"
 
 [lib]
-type caisse = ["cdylib"]
+crate-type = ["cdylib"]
 
-[dépendances]
-inclinaison = { version = "1.19", caractéristiques = ["backend-android-activité-06"] }
-jni = "0,21"
-rand = "0,8"
-rodio = { version = "0,20", fonctionnalités par défaut = faux }
+[dependencies]
+slint = { version = "1.19", features = ["backend-android-activity-06"] }
+jni = "0.21"
+rand = "0.8"
+rodio = { version = "0.20", default-features = false }
 
 [package.metadata.android]
-embauleur = "fr.atelier.sonnerie"
+package = "fr.atelier.sonnerie"
 
 [package.metadata.android.sdk]
 min_sdk_version = 29
-version_sdk_cible = 35
+target_sdk_version = 35
+
 [[package.metadata.android.application.activity]]
 name = "android.app.NativeActivity"
 exported = true
