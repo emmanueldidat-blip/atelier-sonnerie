@@ -1,82 +1,121 @@
-#![cfg(target_os = "androïde")]
+#![cfg(target_os = "android")]
 
-utiliser rand::Rng;
-utiliser slint::ComposantHandle;
-utiliser std::f32::consts::TAU;
+mod stockage;
 
-const HZ: usize = 22_050;
+use rand::Rng;
+use slint::ComponentHandle;
+use std::{cell::RefCell, f32::consts::TAU, rc::Rc};
+
+const HZ: u32 = 22_050;
 
 slint::slint! {
-    importer { Bouton, VerticalBox } de "std-widgets.slint";
+    import { Button, VerticalBox } from "std-widgets.slint";
 
-    composant d'exportation Atelier hérite de Window {
-        titre: "Atelier sonnerie";
-        statut de propriété in-out <string> : "Choisissez un type de son.";
-        compositeur de rappel(bool);
+    export component Atelier inherits Window {
+        title: "Atelier sonnerie";
+        in-out property <string> statut: "Choisissez un type de son.";
+        in-out property <bool> melodie-prete: false;
 
-        Boîte verticale {
-            rembourrage: 16px;
-            espacement: 12px;
+        callback composer(bool);
+        callback enregistrer();
 
-            Bouton {
-                texte: "Créer une sonnerie";
-                cliqué => { root.composer(faux); }
+        VerticalBox {
+            padding: 16px;
+            spacing: 12px;
+
+            Button {
+                text: "Créer une sonnerie";
+                clicked => { root.composer(false); }
             }
 
-            Bouton {
-                texte: "Créer une alerte de message";
-                cliqué => { root.composer(vrai); }
+            Button {
+                text: "Créer une alerte de message";
+                clicked => { root.composer(true); }
             }
 
-            Texte {
-                texte : root.statut ;
-                enveloppeur : enveloppement de mots ;
+            Button {
+                text: "Enregistrer en WAV";
+                enabled: root.melodie-prete;
+                clicked => { root.enregistrer(); }
+            }
+
+            Text {
+                text: root.statut;
+                wrap: word-wrap;
             }
         }
     }
 }
 
-fn compositeur(tribunal: bool) -> Vec<i16> {
-    laisser-gamme = [0, 2, 4, 7, 9, 12];
-    laisser mut hasard = rand::thread_rng();
-    laisser nombre_notes = si tribunal { 3 } autre { 16 };
-    laisser echantillons_par_note = si tribunal { HZ / 6 } else { HZ / 3 };
-    laisser mut pcm = Vec::avec_capacité(nombre_notes * echantillons_par_note);
+fn composer(court: bool) -> Vec<i16> {
+    let gamme = [0, 2, 4, 7, 9, 12];
+    let mut hasard = rand::thread_rng();
+    let nombre_notes = if court { 3 } else { 16 };
+    let taille_note = if court { HZ / 6 } else { HZ / 3 } as usize;
+    let mut pcm = Vec::with_capacity(nombre_notes * taille_note);
 
-    verset _ dans 0..nombre_notes {
-        note de laisser = gammé[hasard.gen_range(0..gamme.len())];
-        laisser séquence = 440,0 * 2.0_f32.powf(note as f32 / 12.0);
+    for _ in 0..nombre_notes {
+        let note = gamme[hasard.gen_range(0..gamme.len())];
+        let frequence = 440.0 * 2.0_f32.powf(note as f32 / 12.0);
 
-        verser et dans 0..echantillons_par_note {
-            laisser t = n comme f32 / HZ comme f32;
-            laisser reposer = (echantillons_par_note - 1 - n) as f32 / HZ as f32;
-            laisser attaquer = (t / 0,01).min(1.0);
-            laisser ailette = (restant / 0,04).min(1.0);
-            laisser onde = (TAU * fréquence * t).péché();
-            pcm.pousseur((12_000,0 * onde * attaque * ailette) as i16);
+        for n in 0..taille_note {
+            let temps = n as f32 / HZ as f32;
+            let restant = (taille_note - 1 - n) as f32 / HZ as f32;
+            let attaque = (temps / 0.01).min(1.0);
+            let fin = (restant / 0.04).min(1.0);
+            let onde = (TAU * frequence * temps).sin();
+
+            pcm.push((12_000.0 * onde * attaque * fin) as i16);
         }
     }
 
     pcm
 }
 
-#[dangereux(non_mangle)]
-fn android_main(application: slint::android::AndroidApp) {
-    slint::android::init(application).assistant(« Initialisation d'Android impossible »);
+#[unsafe(no_mangle)]
+fn android_main(app: slint::android::AndroidApp) {
+    let dossier = app.internal_data_path();
+    slint::android::init(app).expect("Initialisation Android impossible");
 
-    laisser ui = Atelier::nouveau().assistant("Création de l'écran impossible");
-    laisser ui_faible = ui.as_faible();
-    laisser mut mélodie = Vec::nouveau();
+    let ui = Atelier::new().expect("Création de l’écran impossible");
+    let melodie = Rc::new(RefCell::new(Vec::<i16>::new()));
 
-    oui.sur_compositeur(réprobateur |tribunal| {
-        mélodie.clair();
-        mélodie.étendre(compositeur(tribunal));
+    let melodie_a_remplir = Rc::clone(&melodie);
+    let ecran = ui.as_weak();
 
-        si laisser Quelques(ui) = ui_faible.mise à nouveau() {
-            laisser dure = mélodie.len() comme f32 / HZ as f32;
-            oui.set_statut(format!("Mélodie génétique : {duree:.1} s").into());
+    ui.on_composer(move |court| {
+        let pcm = composer(court);
+        let duree = pcm.len() as f32 / HZ as f32;
+        *melodie_a_remplir.borrow_mut() = pcm;
+
+        if let Some(ui) = ecran.upgrade() {
+            ui.set_melodie_prete(true);
+            ui.set_statut(format!("Mélodie générée : {duree:.1} s").into());
         }
     });
 
-    oui.courir().assistant(« Lancement de l'application impossible »);
+    let ecran = ui.as_weak();
+
+    ui.on_enregistrer(move || {
+        let pcm = melodie.borrow();
+
+        let message = if pcm.is_empty() {
+            "Créez d’abord une mélodie.".to_string()
+        } else if let Some(dossier) = &dossier {
+            let chemin = dossier.join("melodie.wav");
+
+            match stockage::enregistrer_wav(&chemin, pcm.as_slice(), HZ) {
+                Ok(()) => "melodie.wav enregistré dans l’application.".to_string(),
+                Err(erreur) => format!("Enregistrement impossible : {erreur}"),
+            }
+        } else {
+            "Dossier de l’application introuvable.".to_string()
+        };
+
+        if let Some(ui) = ecran.upgrade() {
+            ui.set_statut(message.into());
+        }
+    });
+
+    ui.run().expect("Lancement de l’application impossible");
 }
