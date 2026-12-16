@@ -30,8 +30,6 @@ jobs:
           echo "CARGO_APK2_BUILD_TOOLS_VERSION=35.0.0" >> "$GITHUB_ENV"
 
       - name: Compiler l’application
-        env:
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,--no-as-needed -C link-arg=-lc++_shared -C link-arg=-Wl,--as-needed"
         run: |
           cargo install cargo-apk2 --locked
           cargo apk2 build --target aarch64-linux-android --lib
