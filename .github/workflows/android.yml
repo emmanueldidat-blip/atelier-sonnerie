@@ -40,3 +40,22 @@ jobs:
           name: Atelier-Sonnerie-Android
           path: target/**/*.apk
           if-no-files-found: error
+      - name: Vérifier les bibliothèques de l’APK
+        run: |
+          readelf="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          symbol='_ZNSt6__ndk113__hash_memoryEPKvm'
+
+          while IFS= read -r -d '' apk; do
+            echo "=== APK : $apk ==="
+            unzip -Z1 "$apk" | grep '^lib/' || true
+
+            for lib in libatelier_sonnerie.so libc++_shared.so; do
+              echo "=== $lib ==="
+              if unzip -p "$apk" "lib/arm64-v8a/$lib" > "$RUNNER_TEMP/$lib"; then
+                "$readelf" -d "$RUNNER_TEMP/$lib" | grep NEEDED || true
+                "$readelf" --dyn-syms --wide "$RUNNER_TEMP/$lib" | grep -F "$symbol" || echo "Symbole absent"
+              else
+                echo "$lib absent de l’APK pour ARM64"
+              fi
+            done
+          done < <(find target -type f -name '*.apk' -print0)
